@@ -82,6 +82,36 @@ test('a task move the server refuses goes back to its column, with a message', a
   assert.deepStrictEqual(state.board.columns.map((column) => column.tasks.map((task) => task.gid)), [[], ['9']]);
 });
 
+test('moving a card also sets the Status field option named like the column', async () => {
+  freshState();
+  Object.assign(state, { boardSource: '123', board: { source: '123', columns: [{ gid: 's1', name: 'To do', tasks: [{ gid: '9', name: 'Fix login' }] }, { gid: 's2', name: 'Doing', tasks: [] }] } });
+  const written = [];
+  handlers.asana = async (path, options) => {
+    if (options?.method === 'PUT') written.push(JSON.parse(options.body).data.custom_fields);
+    return { data: { custom_fields: [{ gid: 'f1', name: 'Task Status', resource_subtype: 'enum', enum_options: [{ gid: 'o2', name: 'DOING' }] }] } };
+  };
+  await data.moveTask('9', 's2');
+  assert.deepStrictEqual(written, [{ f1: 'o2' }]);
+  assert.strictEqual(state.board.columns[1].tasks[0].custom_fields[0].enum_value.name, 'DOING');
+  await data.moveTask('9', 's1');
+  assert.strictEqual(written.length, 1, 'no option named like the column: the status is left alone');
+});
+
+test('the open project board picks up a move made in Asana, without a loading flash', async () => {
+  freshState();
+  Object.assign(state, { boardSource: '123', board: { source: '123', loading: false, columns: [{ gid: 's1', name: 'To do', tasks: [{ gid: '9', name: 'Fix login' }] }, { gid: 's2', name: 'Doing', tasks: [] }] } });
+  const columnGids = () => state.board.columns.map((column) => column.tasks.map((task) => task.gid));
+  handlers.asana = async (path) => ({ data: path.includes('/sections') ? [{ gid: 's1', name: 'To do' }, { gid: 's2', name: 'Doing' }]
+    : [{ gid: '9', name: 'Fix login', memberships: [{ project: { gid: '123' }, section: { gid: 's2' } }] }] });
+  const reading = data.refreshBoard();
+  assert.strictEqual(state.board.loading, false, 'the cards stay on screen while it reads');
+  await reading;
+  assert.deepStrictEqual(columnGids(), [[], ['9']]);
+  handlers.asana = async () => { throw new Error('Network down'); };
+  await data.refreshBoard();
+  assert.deepStrictEqual(columnGids(), [[], ['9']], 'a failed read keeps the board');
+});
+
 test('completing a task that fails to save keeps it on the board', async () => {
   freshState();
   state.tasks = [{ gid: '9', name: 'Fix login' }];

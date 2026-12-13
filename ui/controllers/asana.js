@@ -1,7 +1,7 @@
 // Asana: tasks, boards, sections, completing and moving tasks, comments, the Completed view and attachments.
 // Split out of data.js by feature; functions still change `state` and then call render() (see core.js).
 import Sources from '../models/sources';
-import { state, api, render, latest, toast, errorText, DAY, taskById, allTasks, isJira, isMonday, isIssue, issuesOn, refreshAll, update, setKey, markCompleted, unmarkCompleted } from '../models/core';
+import { state, api, render, latest, toast, errorText, DAY, taskById, allTasks, isJira, isMonday, isIssue, issuesOn, refreshAll, update, setKey, markCompleted, unmarkCompleted, recentlyCompleted } from '../models/core';
 import { loadTaskTime } from './everhour';
 import { JIRA_FIELDS, moveJira, openJira, transitionJira } from './jira';
 import { completeMonday, moveMonday } from './monday';
@@ -55,13 +55,24 @@ export async function loadTasks() {
 // a subtask has no project of its own; it lives on its parent's board
 export const boardsOf = (task) => (task.projects?.length ? task.projects : task.parent?.projects || []);
 
-export async function loadBoard(boardSource) {
+// moves on their way to Asana, and how many have finished: a board read that overlaps one is out of date
+let movesPending = 0, movesFinished = 0;
+
+// the open Asana project board is re-read along with the task lists, so changes made in Asana show up
+export function refreshBoard() {
+  const { board, boardSource } = state;
+  if (!board || board.loading || board.source !== boardSource || OWN_BOARDS.includes(boardSource) || isCodeBoard(boardSource)) return undefined;
+  return loadBoard(boardSource, true);
+}
+
+// quiet: swap in the new cards when they arrive, without a loading state or an error message
+export async function loadBoard(boardSource, quiet = false) {
   if (state.doneView && state.boardSource !== boardSource) { state.boardSource = boardSource; loadDone(); }
   state.boardSource = boardSource;
   if (OWN_BOARDS.includes(boardSource)) { render(); return; }
   if (isCodeBoard(boardSource)) return loadCodeBoard(boardSource);
-  state.board = { source: boardSource, loading: true, columns: [] };
-  render();
+  if (!quiet) { state.board = { source: boardSource, loading: true, columns: [] }; render(); }
+  const isNewest = latest('board'), movesBefore = movesFinished;
   try {
     const [sections, tasks] = await Promise.all([
       api.asana(`/projects/${boardSource}/sections?opt_fields=name`),
@@ -73,7 +84,7 @@ export async function loadBoard(boardSource) {
     const myUserGid = state.config.asana.user?.gid;
     const mine = new Set(state.tasks.map((task) => task.gid));
     const columnByTaskGid = new Map(), placed = new Set();
-    for (const task of tasks) {
+    for (const task of tasks.filter((candidate) => !recentlyCompleted(candidate.gid))) {
       const column = byGid.get(task.memberships?.find((membership) => membership.project?.gid === boardSource)?.section?.gid);
       if (column) columnByTaskGid.set(task.gid, column);
       const isMine = task.assignee?.gid === myUserGid || mine.has(task.gid);
@@ -84,8 +95,12 @@ export async function loadBoard(boardSource) {
     }
     // my subtasks go in their parent's column (the project endpoint only lists top-level tasks)
     for (const task of state.tasks) if (!placed.has(task.gid) && task.parent && columnByTaskGid.has(task.parent.gid)) columnByTaskGid.get(task.parent.gid).tasks.push({ ...task, mine: true });
+    if (quiet && (!isNewest() || movesPending || movesFinished !== movesBefore || state.dragging)) return;
     if (state.boardSource === boardSource) state.board = { source: boardSource, loading: false, columns };
-  } catch (error) { toast(errorText(error)); state.board = { source: boardSource, loading: false, columns: [] }; }
+  } catch (error) {
+    if (quiet) return; // keep the cards on screen; the next refresh tries again
+    toast(errorText(error)); state.board = { source: boardSource, loading: false, columns: [] };
+  }
   render();
 }
 
@@ -169,6 +184,29 @@ export async function createTaskFromMail(email, name) {
   toast(`Created “${name}” in Asana and linked it`);
 }
 
+// Asana keeps a "Status" field apart from the section: set it to the option named like the column, when there is one
+async function matchStatus(gid, sectionName) {
+  const { data } = await api.asana(`/tasks/${gid}?opt_fields=custom_fields.name,custom_fields.resource_subtype,custom_fields.enum_options.name,custom_fields.enum_options.color,custom_fields.enum_options.enabled`);
+  const wanted = sectionName?.toLowerCase();
+  for (const field of data.custom_fields || []) {
+    if (field.resource_subtype !== 'enum' || !field.name.toLowerCase().includes('status')) continue;
+    const option = field.enum_options.find((candidate) => candidate.enabled !== false && candidate.name.toLowerCase() === wanted);
+    if (!option) continue;
+    await api.asana(`/tasks/${gid}`, { method: 'PUT', body: JSON.stringify({ data: { custom_fields: { [field.gid]: option.gid } } }) });
+    const detail = state.taskDetail?.task?.gid === gid ? [state.taskDetail.task] : [];
+    for (const taskCopy of [...boardCopies(gid), ...detail]) {
+      const copyField = (taskCopy.custom_fields || []).find((customField) => customField.gid === field.gid);
+      if (copyField) copyField.enum_value = option; else (taskCopy.custom_fields ||= []).push({ gid: field.gid, name: field.name, enum_value: option });
+    }
+  }
+}
+
+// the card has already moved: a status that fails to save leaves it there and says so
+const moved = (gid, sectionName) => matchStatus(gid, sectionName)
+  .then(() => toast(`Moved to ${sectionName}`))
+  .catch((error) => toast(`Moved to ${sectionName}, but couldn't set its status: ${errorText(error)}`))
+  .finally(render);
+
 // optimistic: move it on screen first, then tell Asana; put it back if Asana says no
 export async function moveTask(gid, sectionGid) {
   if (isCodeBoard(state.boardSource)) return moveCard(gid, sectionGid);
@@ -190,14 +228,15 @@ export async function moveTask(gid, sectionGid) {
   };
   apply({ gid: sectionGid, name });
   render();
+  movesPending++;
   try {
     await api.asana(`/sections/${sectionGid}/addTask`, { method: 'POST', body: JSON.stringify({ data: { task: gid } }) });
-    toast(`Moved to ${name}`);
+    await moved(gid, name);
   } catch (error) {
     apply(isMyTasks ? (from.gid === 'none' ? null : from) : { gid: from.gid });
     render();
     toast(`Couldn't move it: ${errorText(error)}`);
-  }
+  } finally { movesPending--; movesFinished++; }
 }
 
 export async function loadSections(projectGid) {
@@ -292,7 +331,7 @@ export function setSection(projectGid, sectionGid) {
   if (state.boardSource === projectGid) { moveTask(task.gid, sectionGid); return; } // same as dragging the card
   render();
   api.asana(`/sections/${sectionGid}/addTask`, { method: 'POST', body: JSON.stringify({ data: { task: task.gid } }) })
-    .then(() => toast(`Moved to ${membership.section.name}`))
+    .then(() => moved(task.gid, membership.section.name))
     .catch((error) => { membership.section = before; render(); toast(`Couldn't move it: ${errorText(error)}`); });
 }
 

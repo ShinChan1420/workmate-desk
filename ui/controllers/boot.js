@@ -6,7 +6,7 @@ import { loadCodeBoards } from './codeBoards';
 import { loadMilestones } from './milestones';
 import { state, api, render, toast, store, loadStore, errorText, accountOf, primaryGoogle, notify, update, recentlyCompleted, issuesOn } from '../models/core';
 import { listeners, refreshRequested } from '../models/store';
-import { gotoTask, homeBoard, loadBoard, loadTasks, showTasks } from './asana';
+import { gotoTask, homeBoard, loadBoard, loadTasks, refreshBoard, showTasks } from './asana';
 import { loadEvents } from './calendar';
 import { loadCases } from './cases';
 import { loadTimer } from './everhour';
@@ -53,7 +53,7 @@ const openHomeBoard = () => {
 // one task load at a time, shared by the full refresh and the every-minute task refresh
 let taskLoad = null;
 const loadTaskLists = () => (taskLoad ||= (async () => {
-  const results = await Promise.allSettled([loadTasks().then(openHomeBoard), loadJira(), loadMonday()]);
+  const results = await Promise.allSettled([loadTasks().then(openHomeBoard).then(refreshBoard), loadJira(), loadMonday()]);
   const open = (task) => !recentlyCompleted(task.gid);
   Object.assign(state, { tasks: state.tasks.filter(open), jira: (state.jira || []).filter(open), monday: (state.monday || []).filter(open) });
   taskLoad = null;
