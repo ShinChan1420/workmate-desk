@@ -106,9 +106,13 @@ export function BusyButton({ busy, onClick, children, disabled, ...buttonProps }
 // cancel() also stops the wait in the main process, where there is one to stop (a browser sign-in).
 const WAIT_SECONDS = 30;
 export const isCancelledSignIn = (error) => errorText(error) === 'Sign-in cancelled';
+// What went wrong shows under the button, inside its card, until the next try (a toast would cover the form).
 export function WaitButton({ busy, question = 'Still no answer. Check your connection and the details above.', cancel, onClick, children, disabled, ...buttonProps }) {
   const [secondsLeft, setSecondsLeft] = useState(null); // null: not waiting; 0: asking
+  const [failure, setFailure] = useState('');
   const attempt = useRef(0); // a cancelled or replaced attempt failing late shows nothing
+  const mounted = useRef(true);
+  useEffect(() => () => { mounted.current = false; }, []);
   useEffect(() => {
     if (!secondsLeft) return undefined;
     const timer = setTimeout(() => setSecondsLeft((left) => (left ? left - 1 : left)), 1000);
@@ -116,13 +120,18 @@ export function WaitButton({ busy, question = 'Still no answer. Check your conne
   }, [secondsLeft]);
   const start = async () => {
     const mine = ++attempt.current;
-    setSecondsLeft(WAIT_SECONDS);
-    try { await onClick(); } catch (error) { if (mine === attempt.current && !isCancelledSignIn(error)) toast(errorText(error)); }
-    if (mine === attempt.current) setSecondsLeft(null);
+    setFailure(''); setSecondsLeft(WAIT_SECONDS);
+    try { await onClick(); } catch (error) {
+      if (mine === attempt.current && !isCancelledSignIn(error)) { if (mounted.current) setFailure(errorText(error)); else toast(errorText(error)); }
+    }
+    if (mine === attempt.current && mounted.current) setSecondsLeft(null);
   };
   const stop = async () => { attempt.current++; setSecondsLeft(null); await cancel?.(); };
   const again = async () => { await stop(); start(); };
-  if (secondsLeft === null) return <button {...buttonProps} disabled={disabled} onClick={start}>{children}</button>;
+  if (secondsLeft === null) {
+    const button = <button {...buttonProps} disabled={disabled} onClick={start}>{children}</button>;
+    return failure ? <span className="signin-wait has-error">{button}<span className="signin-error" role="alert">{failure}</span></span> : button;
+  }
   const tiny = /\btiny\b/.test(buttonProps.className || '') ? ' tiny' : '';
   return <span className="signin-wait">{secondsLeft
     ? <><button {...buttonProps} disabled>{busy} {secondsLeft}s</button><button className={`btn ghost${tiny}`} onClick={stop}>Cancel</button></>

@@ -76,7 +76,35 @@ test('a Microsoft guest account without a mailbox gets a message that says how t
   const { OutlookProvider } = require('../src/main/connector/accounts/MailProviders');
   const provider = new OutlookProvider({});
   const unauthorized = { status: 401, headers: { get: () => 'Bearer realm=""' } };
-  assert.match(MailAccounts.problem(provider, unauthorized, {}, { email: 'me_outlook.com#EXT#@me.onmicrosoft.com' }), /guest of your work directory.*Accounts in any organizational directory and personal Microsoft accounts.*common/);
+  assert.match(MailAccounts.problem(provider, unauthorized, {}, { email: 'me_outlook.com#EXT#@me.onmicrosoft.com' }), /guest login.*Disconnect it.*consumers.*Sign in with Microsoft/);
+  assert.strictEqual(OutlookProvider.homeAddress('me_outlook.com#EXT#@me.onmicrosoft.com'), 'me@outlook.com');
+  assert.strictEqual(OutlookProvider.isPersonalAddress('me@outlook.com'), true);
+  assert.strictEqual(OutlookProvider.isPersonalAddress('me@company.com'), false);
   assert.match(MailAccounts.problem(provider, unauthorized, {}, { email: 'me@company.com' }), /said 401 \(it refused the sign-in\)/);
   assert.strictEqual(OutlookProvider.isGuestWithoutMailbox('me@company.com'), false);
+});
+
+test('an Outlook.com address that comes back as a company guest signs in again through consumers', async () => {
+  const OAuth = require('../src/main/util/OAuth');
+  const { OutlookProvider } = require('../src/main/connector/accounts/MailProviders');
+  const realSignIn = OAuth.signIn, pages = [];
+  OAuth.signIn = async ({ authorizationUrl }) => { pages.push(new URL(authorizationUrl('http://localhost:1', 's', 'c'))); return { code: 'code', verifier: 'v', redirectUri: 'http://localhost:1' }; };
+  try {
+    const config = {}, provider = new OutlookProvider({ config, open: () => {} });
+    const calls = fakeFetch([answer(200, { access_token: 'a', refresh_token: 'r' }), answer(200, { userPrincipalName: 'me_outlook.com#EXT#@me.onmicrosoft.com' }),
+      answer(200, { access_token: 'b', refresh_token: 'r2', scope: 'Mail.ReadWrite' }), answer(200, { userPrincipalName: 'me@outlook.com' })]);
+    const result = await provider.signIn({ clientId: '3c42466b-c450-45a4-af9d-a3d25db6ba55', tenant: '82b5c5b8-8b6a-4fd0-be55-1f12824d5fdd' });
+    assert.strictEqual(result.email, 'me@outlook.com');
+    assert.match(pages[0].pathname, /^\/82b5c5b8-/);
+    assert.match(pages[1].pathname, /^\/consumers\//);
+    assert.strictEqual(pages[1].searchParams.get('login_hint'), 'me@outlook.com');
+    assert.match(calls[2].url, /\/consumers\/oauth2\/v2\.0\/token$/);
+    assert.strictEqual(config.microsoft.tenant, 'consumers');
+
+    // a company guest is not retried: there is no personal account to sign in as
+    pages.length = 0;
+    fakeFetch([answer(200, { access_token: 'a', refresh_token: 'r' }), answer(200, { userPrincipalName: 'sam_contoso.com#EXT#@me.onmicrosoft.com' })]);
+    await assert.rejects(provider.signIn({ clientId: '3c42466b-c450-45a4-af9d-a3d25db6ba55', tenant: '82b5c5b8-8b6a-4fd0-be55-1f12824d5fdd' }), /guest login/);
+    assert.strictEqual(pages.length, 1);
+  } finally { OAuth.signIn = realSignIn; }
 });
