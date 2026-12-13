@@ -638,7 +638,20 @@ body.still .w-more svg { animation: none; }
 .fold.links .ctx-head svg:not(.chev) { color: var(--blue-text); }
 .count-pill { font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: var(--fill); color: var(--text2); }
 .fold-body > .chips { margin-bottom: 4px; }
-
+/* the email's brief: urgency and the AI's gist, then next step · category · tasks, and Details for the full panels */
+.brief { margin-top: 12px; padding: 12px 14px; display: flex; align-items: flex-start; gap: 10px; }
+.brief > .chip { flex: none; margin-top: 1px; }
+.brief-body { flex: 1; min-width: 0; }
+.brief-main { display: flex; align-items: flex-start; gap: 10px; }
+.brief-main > .btn { flex: none; }
+.brief-next { margin: 4px 0 0; line-height: 1.45; }
+.brief-next .muted { font-size: 12px; margin-right: 4px; }
+.brief-gist { flex: 1; min-width: 0; line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.brief-meta { display: flex; flex-wrap: wrap; align-items: center; row-gap: 4px; margin-top: 6px; font-size: 12px; color: var(--text2); }
+.brief-meta > span:not(:first-child)::before { content: "·"; margin: 0 7px; color: var(--text3); }
+.brief-more { margin-left: auto; padding-left: 10px; gap: 3px; color: var(--blue-text); font-size: 12px; font-weight: 500; }
+.brief-more .chev { width: 12px; height: 12px; transition: transform .15s; }
+.brief-more[aria-expanded="true"] .chev { transform: rotate(90deg); }
 /* mail accounts, Jira, Salesforce Cases */
 .src { display: inline-block; font-size: 11px; font-weight: 700; line-height: 16px; padding: 0 6px; border-radius: 5px; margin-right: 5px; color: #fff; vertical-align: 1px; }
 .src.google { background: #d93025; } .src.microsoft { background: #0f6cbd; }
@@ -1043,6 +1056,16 @@ pre.copyable .copy-tag { position: absolute; top: 6px; right: 8px; }
 @media (prefers-reduced-motion: reduce) { .cat-trigger svg { transition: none; } }
 .cat-chip { max-width: 9em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .signin-wait { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* asking "did you finish?" or showing what went wrong: the text gets its own line, the buttons sit under it */
+.row > .signin-wait:has(> .muted, > .signin-error) { flex: 1 1 100%; }
+.signin-wait > .muted { flex: 1 1 100%; line-height: 1.4; }
+.row.end > .signin-wait { justify-content: flex-end; }
+.acct-btns .signin-wait { display: contents; } /* its text and buttons line up with Disconnect */
+.acct-btns .signin-wait > .muted { text-align: right; }
+/* an account row asking something (did you finish? disconnect?) or showing an error: that goes on its own line under the address */
+.row > .acct-btns:has(.signin-wait > .muted, .signin-error, .confirm-inline) { flex: 1 1 100%; }
+.signin-error { order: 1; flex: 1 1 100%; padding: 8px 10px; border-radius: 10px; background: color-mix(in srgb, var(--red) 10%, transparent);
+  color: var(--text); font-size: 12px; line-height: 1.45; text-align: left; overflow-wrap: anywhere; }
 
 /* keyboard focus on items that act as buttons without being <button> (calendar days, chips and agenda items) */
 [role="button"]:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }

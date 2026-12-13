@@ -187,8 +187,39 @@ function aiCardState(analysisKey, aiAnalysis) {
   return aiAnalysis ? 'read' : 'unread';
 }
 
+// The gist without a click: urgency and what the AI made of it, then the next step, category and tasks.
+// Details opens the full panels, where you change any of them.
+function Brief({ email, aiState, aiAnalysis, linked, details, onDetails }) {
+  const level = email.urgency.level, reasons = email.urgency.reasons.join(' · ');
+  const read = aiState === 'read';
+  const action = (label, onClick, className = 'btn tiny') => <button className={className} onClick={onClick}>{label}</button>;
+  const [gist, gistAction] = {
+    read: [aiAnalysis?.summary, null],
+    reading: [<span className="muted">AI is reading…</span>, action('Stop', () => cancelAnalysis(email), 'btn tiny ghost')],
+    failed: [<span className="muted">The AI couldn't read this. {reasons}</span>, action('Retry', () => analyze(email, true))],
+    keywords: [<span className="muted">{reasons || 'Nothing urgent found'}</span>, null],
+  }[aiState] || (aiSkipped(email)
+    ? [<span className="muted">{reasons || `Not read by the AI: ${aiReadingOf(email).why}`}</span>, null]
+    : [<span className="muted">{reasons || 'Not read by the AI yet'}</span>, action('Analyse', () => analyze(email, true))]);
+  const next = read && aiAnalysis.action_needed && aiAnalysis.action_needed !== 'None' ? aiAnalysis.action_needed : '';
+  const linkedIds = new Set(linked.map((task) => task.gid));
+  const maybe = read ? aiAnalysis.suggestions.filter((suggestion) => !linkedIds.has(suggestion.task_gid)).map((suggestion) => taskById(suggestion.task_gid)).find(Boolean) : null;
+  const tasksFact = !tasksOn() ? null : linked.length ? `Linked: ${linked.map((task) => task.name).join(', ')}` : maybe ? `Might belong to ${maybe.name}` : 'No linked task';
+  const facts = [categoryName(placementOf(email).category), tasksFact].filter(Boolean);
+  return <div className="brief ctx glass-inner">
+    <span className={classNames('chip', URGENCY_TONE[level] || 'gray')} title={read ? aiAnalysis.urgency_reason || reasons : reasons || 'Automatic'}>{capitalize(level)}</span>
+    <div className="brief-body">
+      <div className="brief-main"><span className="brief-gist">{gist}</span>{gistAction}</div>
+      {next && <p className="brief-next"><span className="muted">Next</span> {next}</p>}
+      <div className="brief-meta">{facts.map((fact, index) => <span key={index}>{fact}</span>)}
+        <button className="link-btn brief-more" aria-expanded={details} onClick={onDetails}>{details ? 'Hide details' : 'Details'}{icons.chev}</button></div>
+    </div>
+  </div>;
+}
+
 export function DetailHead() {
   const [linkQuery, setLinkQuery] = useState(''); // the pane remounts per email, so this resets
+  const [details, setDetails] = useState(() => !!store.get('mail:details')); // the full panels under the brief, remembered
   const email = selectedEmail();
   if (!email) return <div className="empty big">Select an email<br /><span className="muted">Urgent mail is marked red. Linked tasks and Jira issues show up here.</span></div>;
   const linked = linkedTasks(email);
@@ -249,12 +280,15 @@ export function DetailHead() {
       <h1>{email.subject}</h1>
       <div className="d-from"><Avatar name={email.fromName} seed={email.fromAddress} />
         <span><b>{email.fromName}</b> <span className="muted">{email.fromAddress}</span><br /><span className="muted">{email.date.toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })} · to <span className={classNames('src', email.provider)}>{providerName(email.provider)}</span> {shownAddress(email.mailbox)}</span></span></div>
-      <div className="row"><button className="btn ghost" onClick={openLink(email.webUrl)}>{icons.externalLink}Open in {providerName(email.provider)}</button>
-        <BusyButton className="btn ghost" busy="Saving…" onClick={async () => { await setMuted(muted ? state.muted.filter((mutedSender) => !mutes(email.fromAddress, mutedSender)) : [...state.muted, email.fromAddress]); toast(muted ? 'Sender unmuted' : 'Sender muted. Manage the list in Settings'); }}>{muted ? 'Unmute sender' : 'Mute sender'}</BusyButton>
-        {state.config.asana.connected && <BusyButton className="btn ghost" busy="Creating…" onClick={() => createTaskFromMail(email)}>Create Asana task</BusyButton>}
-        {state.config.salesforce.connected && <button className="btn ghost" onClick={() => caseFromMail(email)}>Create Salesforce case</button>}</div>
+      <div className="row"><button className="btn ghost tiny" onClick={openLink(email.webUrl)}>{icons.externalLink}Open in {providerName(email.provider)}</button>
+        <BusyButton className="btn ghost tiny" busy="Saving…" onClick={async () => { await setMuted(muted ? state.muted.filter((mutedSender) => !mutes(email.fromAddress, mutedSender)) : [...state.muted, email.fromAddress]); toast(muted ? 'Sender unmuted' : 'Sender muted. Manage the list in Settings'); }}>{muted ? 'Unmute sender' : 'Mute sender'}</BusyButton>
+        {state.config.asana.connected && <BusyButton className="btn ghost tiny" busy="Creating…" onClick={() => createTaskFromMail(email)}>Create Asana task</BusyButton>}
+        {state.config.salesforce.connected && <button className="btn ghost tiny" onClick={() => caseFromMail(email)}>Create Salesforce case</button>}</div>
     </div>
     <SuspicionNotice email={email} />
+    <Brief email={email} aiState={aiCardState(analysisKey, aiAnalysis)} aiAnalysis={aiAnalysis} linked={linked} details={details}
+      onDetails={() => { store.set('mail:details', !details); setDetails(!details); }} />
+    {details && <>
     <Fold name="urg" className="urg" head={<>{icons.flag}<b>Urgency</b><span className={classNames('chip', URGENCY_TONE[email.urgency.level] || 'gray')}>{capitalize(email.urgency.level)}</span></>} hint={email.urgency.reasons.join(' · ') || 'Automatic'} openByDefault={false}>
       <div className="chips">{email.urgency.reasons.map((reason) => <span key={reason} className={classNames('chip', URGENCY_TONE[email.urgency.level])}>{reason}</span>)}</div>
       <UrgencyPicker kind="threads" itemKey={email.key} label="This email" autoLevel={email.urgency.manual === 'thread' ? email.urgency.auto?.level : null} />
@@ -262,7 +296,6 @@ export function DetailHead() {
     </Fold>
     <CategoryPicker email={email} />
     {aiCard}
-    <CodeForMail email={email} />
     {tasksOn() && <Fold name="link" className="links" head={<>{icons.link}<b>Linked tasks</b><span className="count-pill">{linked.length}</span></>} hint={linked.map((task) => task.name).join(' · ') || 'None yet'} openByDefault>
       {linked.length ? linked.map((task) => <TaskRow key={task.gid} task={task}><button className="btn tiny ghost" onClick={() => setLinks(email.key, (state.links[email.key] || []).filter((linkedGid) => linkedGid !== task.gid))}>Unlink</button></TaskRow>)
         : <p className="muted">None yet. Saved on this computer.</p>}
@@ -274,6 +307,8 @@ export function DetailHead() {
           {!hits.length && <p className="muted">No matching task</p>}</div>}
       </>}
     </Fold>}
+    </>}
+    <CodeForMail email={email} />
   </>;
 }
 

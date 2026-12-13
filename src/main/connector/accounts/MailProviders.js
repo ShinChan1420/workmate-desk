@@ -75,7 +75,11 @@ class OutlookProvider extends MailProvider {
   // A personal Outlook.com / Hotmail address signed in to a work directory comes back as a guest of it
   // (name#EXT#@something.onmicrosoft.com) with no mailbox there: its mail and calendar answer 401.
   static isGuestWithoutMailbox(address) { return /#ext#@/i.test(String(address || '')); }
-  static GUEST_HELP = 'Microsoft signed you in as a guest of your work directory (an address ending in #EXT#@….onmicrosoft.com), which has no mailbox, so Outlook mail and calendar refuse it. For a personal Outlook.com or Hotmail address: in Microsoft Entra open the app registration → Authentication, set Supported account types to "Accounts in any organizational directory and personal Microsoft accounts", then in Workmate Desk enter common as the Directory (tenant) ID and sign in again.';
+  // the guest's own address: name_outlook.com#EXT#@tenant.onmicrosoft.com -> name@outlook.com
+  static homeAddress(address) { const guest = /^(.*)_([^_]+)#ext#@/i.exec(String(address || '')); return guest ? `${guest[1]}@${guest[2]}` : ''; }
+  // personal Microsoft accounts (Outlook.com, Hotmail, Live, MSN) sign in through the "consumers" directory
+  static isPersonalAddress(address) { return /@(outlook|hotmail|live|msn|passport|windowslive)\.[a-z.]+$/i.test(String(address || '')); }
+  static GUEST_HELP = 'This Microsoft sign-in is a guest login to a company directory, not your own mailbox, so there is no mail or calendar to read. Disconnect it. Then, under Add an Outlook account, set Directory (tenant) ID to consumers for an Outlook.com or Hotmail address (or your company\'s own directory ID for a work address) and click Sign in with Microsoft.';
   // once it granted Calendars.Read
   static canReadCalendar(account) { return /Calendars\.Read/i.test(String(account?.scope || '')); }
   get login() { return `https://login.microsoftonline.com/${this.config.microsoft?.tenant || 'common'}/oauth2/v2.0`; }
@@ -84,7 +88,7 @@ class OutlookProvider extends MailProvider {
     clientId = (clientId || this.config.microsoft?.clientId || '').trim();
     tenant = (tenant || this.config.microsoft?.tenant || 'common').trim();
     if (!/^[0-9a-f-]{36}$/i.test(clientId)) throw new Error('Application (client) ID looks like 00000000-0000-0000-0000-000000000000');
-    if (!/^[\w.-]+$/.test(tenant)) throw new Error('Directory (tenant) ID is a GUID, a domain, or "common"');
+    if (!/^[\w.-]+$/.test(tenant)) throw new Error('Directory (tenant) ID is a GUID, a domain, "consumers" or "common"');
     this.config.microsoft = { clientId, tenant };
     const { code, verifier, redirectUri } = await OAuth.signIn({
       open: this.accounts.open, name: 'Microsoft', redirectHost: 'localhost', // Entra accepts any port on http://localhost for desktop apps
@@ -95,8 +99,15 @@ class OutlookProvider extends MailProvider {
     const tokens = await OAuth.tokenPost(`${this.login}/token`, { client_id: clientId, code, code_verifier: verifier, grant_type: 'authorization_code', redirect_uri: redirectUri, scope: MICROSOFT_SCOPES }, 'Microsoft sign-in');
     if (!tokens.refresh_token) throw new Error('Microsoft did not return a refresh token; add the offline_access permission to the app');
     const user = await this.userInfo('https://graph.microsoft.com/v1.0/me?$select=mail,userPrincipalName', tokens.access_token);
-    if (OutlookProvider.isGuestWithoutMailbox(user.mail || user.userPrincipalName)) throw new Error(OutlookProvider.GUEST_HELP);
-    return { email: user.mail || user.userPrincipalName, tokens, scope: tokens.scope };
+    const address = user.mail || user.userPrincipalName;
+    if (OutlookProvider.isGuestWithoutMailbox(address)) {
+      // A personal address signed in through a company directory (often the one Entra made when you registered the app)
+      // comes back as its guest, with no mailbox. Sign in once more through "consumers", which only takes personal accounts.
+      const home = OutlookProvider.homeAddress(address);
+      if (tenant.toLowerCase() !== 'consumers' && OutlookProvider.isPersonalAddress(home)) return this.signIn({ clientId, tenant: 'consumers', hint: home });
+      throw new Error(OutlookProvider.GUEST_HELP);
+    }
+    return { email: address, tokens, scope: tokens.scope };
   }
 
   refresh(account) {
