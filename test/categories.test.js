@@ -120,3 +120,18 @@ test('triage: an older reading without looks_like still parses, as normal', () =
   assert.deepStrictEqual([parsed.looks_like, parsed.looks_like_reason], ['normal', '']);
   assert.match(TriagePrompt.SYSTEM, /looks_like/);
 });
+
+test('urgency rules: the first match sets the level, and they cannot ask about urgency', () => {
+  const { setup, problems } = Categories.clean({ ...Categories.DEFAULTS, urgencyRules: [
+    { when: [{ field: 'urgency', op: 'is', value: 'high' }], level: 'normal' },
+    { name: 'Merged', when: [{ field: 'text', op: 'contains', value: 'merged' }], level: 'normal' },
+    { name: 'Client', when: [{ field: 'domain', op: 'is', value: 'client.com' }], level: 'urgent' },
+    { when: [{ field: 'subject', op: 'contains', value: 'x' }], level: 'loud' },
+  ] });
+  assert.strictEqual(setup.urgencyRules.length, 2);
+  assert.strictEqual(problems.length, 2);
+  const mail = { fromAddress: 'a@client.com', subject: 'PR merged', snippet: '', labelIds: [] };
+  assert.deepStrictEqual(Categories.urgencyRule(mail, setup), { level: 'normal', name: 'Merged' });
+  assert.strictEqual(Categories.urgencyRule({ ...mail, subject: 'Outage' }, setup).level, 'urgent');
+  assert.strictEqual(Categories.urgencyRule({ ...mail, fromAddress: 'a@other.com', subject: 'Hi' }, setup), null);
+});

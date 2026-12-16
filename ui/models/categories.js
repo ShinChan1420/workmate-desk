@@ -1,3 +1,5 @@
+// Urgency rules (setup.urgencyRules, top to bottom, first match) set an email's urgency in place of the automatic
+// score; what you chose for one email or one sender still wins (urgency.js applyOverride).
 // Mail categories: every email lands in exactly one category, decided in this order, first answer wins:
 //   1. your choice for that conversation ("just this email")
 //   2. the first rule, top to bottom, that matches it
@@ -39,6 +41,7 @@
     ],
     choices: {}, // threadKey -> { category, alsoIn }: what you chose for one conversation
     aiRules: [], // [{ id, name, enabled, when, action: 'read' | 'skip' }]
+    urgencyRules: [], // [{ id, name, enabled, when, level: one of URGENCY }]
     aiDefault: 'read', // mail no AI reading rule matches, outside No AI categories: 'read' or 'skip'
   };
 
@@ -102,6 +105,12 @@
   }
   const skipsAi = (email, setup, facts = {}) => !aiReading(email, setup, facts).read;
 
+  // the urgency your rules give one email -> { level, name }, or null when none matches
+  function urgencyRule(email, setup, facts = {}) {
+    const rule = (setup.urgencyRules || []).find((candidate) => matches(candidate, email, facts));
+    return rule ? { level: rule.level, name: rule.name } : null;
+  }
+
   // Signs, without the AI, that an email is marketing: -> [reason]. One sign alone is common in real mail (a receipt
   // has an unsubscribe link, a work email says "deal"), so two or more make it a suspected ad.
   const PROMO_WORDS = /\b(\d{1,2}% off|sale|deals?|discount|cashback|coupon|promo code|free shipping|limited time|shop now|black friday|cyber monday|exclusive offer)\b/i;
@@ -159,9 +168,18 @@
       if (!when.length) return null;
       return { id: uniqueId(aiRuleIds, rule, `ai-rule-${index + 1}`), name: named(rule, when), enabled: rule.enabled !== false, when, action: rule.action === 'skip' ? 'skip' : 'read' };
     }).filter(Boolean);
+    const urgencyRuleIds = new Set();
+    const urgencyRules = (Array.isArray(raw.urgencyRules) ? raw.urgencyRules : []).slice(0, MAX_RULES).map((rule, index) => {
+      const where = `Urgency rule ${index + 1}`;
+      if (!URGENCY.includes(rule?.level)) { problems.push(`${where}: choose an urgency`); return null; }
+      // a rule that sets urgency can't also ask what the urgency is
+      const when = conditionsOf({ when: (Array.isArray(rule.when) ? rule.when : []).filter((condition) => condition?.field !== 'urgency') }, where);
+      if (!when.length) return null;
+      return { id: uniqueId(urgencyRuleIds, rule, `urgency-rule-${index + 1}`), name: named(rule, when), enabled: rule.enabled !== false, when, level: rule.level };
+    }).filter(Boolean);
     const choices = Object.fromEntries(Object.entries(raw.choices || {}).slice(-MAX_CHOICES).filter(([, choice]) => known.has(choice?.category))
       .map(([threadKey, choice]) => [String(threadKey).slice(0, 300), { category: choice.category, alsoIn: (choice.alsoIn || []).filter((other) => known.has(other) && other !== choice.category) }]));
-    return { setup: { categories, defaultCategory, useAi: raw.useAi !== false, rules, choices, aiRules, aiDefault: raw.aiDefault === 'skip' ? 'skip' : 'read' }, problems };
+    return { setup: { categories, defaultCategory, useAi: raw.useAi !== false, rules, choices, aiRules, urgencyRules, aiDefault: raw.aiDefault === 'skip' ? 'skip' : 'read' }, problems };
   }
 
   // An AI proposal plus your answers to its questions -> a setup to save. Every email stays in one category unless
@@ -173,7 +191,7 @@
       const asked = (proposal.questions || []).filter((question) => question.rule === rule.name && answers[question.id] === 'both');
       return { ...rule, alsoIn: asked.map((question) => question.also) }; // anything the AI put in alsoIn itself is ignored
     });
-    return clean({ categories: proposal.categories, defaultCategory: proposal.defaultCategory, useAi: current.useAi !== false, rules, choices: current.choices || {}, aiRules: current.aiRules || [], aiDefault: current.aiDefault });
+    return clean({ categories: proposal.categories, defaultCategory: proposal.defaultCategory, useAi: current.useAi !== false, rules, choices: current.choices || {}, aiRules: current.aiRules || [], urgencyRules: current.urgencyRules || [], aiDefault: current.aiDefault });
   }
 
   // a rule from your choice on one email: always put mail from this sender (or domain) in a category
@@ -182,6 +200,6 @@
     return { id: slug(`${whole ? 'domain' : 'from'}-${value}`), name: `Mail from ${value}`, enabled: true, when: [{ field: whole ? 'domain' : 'from', op: 'is', value }], category, alsoIn: [] };
   };
 
-  const api = { DEFAULTS, FIELDS, OPS, LABELS, URGENCY, MAX_CATEGORIES, MAX_RULES, place, shows, skipsAi, aiReading, adSignals, matches, clean, fromProposal, senderRule, domainOf, slug };
+  const api = { DEFAULTS, FIELDS, OPS, LABELS, URGENCY, MAX_CATEGORIES, MAX_RULES, place, shows, skipsAi, aiReading, urgencyRule, adSignals, matches, clean, fromProposal, senderRule, domainOf, slug };
   if (typeof module !== 'undefined') module.exports = api; else root.Categories = api;
 })(this);

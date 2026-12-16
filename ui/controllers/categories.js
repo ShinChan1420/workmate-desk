@@ -2,6 +2,7 @@
 // saving categories and rules, and the AI's proposal with its questions. Nothing the AI proposes is saved until you
 // answer its questions and apply it.
 import Categories from '../models/categories';
+import { rescore } from './triage';
 import { state, api, render, store, toast, errorText, aiKey } from '../models/core';
 
 export const categorySetup = () => state.categories || Categories.DEFAULTS;
@@ -10,7 +11,7 @@ export const categoryName = (id) => categorySetup().categories.find((category) =
 // placements are worked out once per email until categories, AI reads or links change
 let placed = new WeakMap(), placedFrom = [];
 export function placementOf(email) {
-  const from = [state.categories, state.ai, state.links];
+  const from = [state.categories, state.ai, state.links, state.urgencyOverrides]; // categories can depend on urgency
   if (from.some((value, index) => value !== placedFrom[index])) { placed = new WeakMap(); placedFrom = from; }
   if (!placed.has(email)) {
     const read = state.ai[aiKey(email)];
@@ -79,6 +80,7 @@ export function placementReason(placement) {
 export async function saveCategories(next) {
   const { setup, problems } = await api.setCategories(next);
   state.categories = setup;
+  rescore(); // urgency rules may have changed
   if (problems.length) toast(`Saved, without: ${problems.join('; ')}`);
   return { setup, problems };
 }

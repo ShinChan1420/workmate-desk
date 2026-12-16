@@ -97,10 +97,12 @@
     return { signal: false, why: daysUntilDue === null ? 'No due date' : `Due in ${daysUntilDue} days`, rank: 9 };
   }
 
-  // Manual choice always wins: one email beats a sender rule, both beat the automatic score.
+  // Manual choice always wins: one email beats a sender choice, both beat your urgency rules ({ level, name }), and
+  // all three beat the automatic score.
   const MANUAL_SCORE = { urgent: 100, high: 50, medium: 20, normal: -100 };
-  function applyOverride(automaticScore, threadLevel, senderLevel) {
+  function applyOverride(automaticScore, threadLevel, senderLevel, rule = null) {
     const level = threadLevel || senderLevel;
+    if (!level && rule) return { level: rule.level, score: MANUAL_SCORE[rule.level], reasons: [`Rule: ${rule.name}`], manual: '', auto: automaticScore };
     if (!level) return { ...automaticScore, manual: '' };
     return { level, score: MANUAL_SCORE[level], reasons: [threadLevel ? 'Set by you' : 'Your rule for this sender'], manual: threadLevel ? 'thread' : 'sender', auto: automaticScore };
   }

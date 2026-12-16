@@ -51,6 +51,9 @@ assert.strictEqual(Urgency.applyOverride(auto, '', 'medium').score, 20);
 assert.deepStrictEqual(Urgency.taskSignal(task('o', 'old', '2026-11-01'), linked, now, 'medium'), { signal: true, why: 'Medium, set by you', rank: 2 });
 assert.strictEqual(Urgency.applyOverride(auto, '', 'high').manual, 'sender');
 assert.strictEqual(Urgency.applyOverride(auto, '', '').level, 'urgent');
+const merged = { level: 'normal', name: 'Merge notices' };
+assert.deepStrictEqual([Urgency.applyOverride(auto, '', '', merged).level, Urgency.applyOverride(auto, '', '', merged).reasons], ['normal', ['Rule: Merge notices']]);
+assert.strictEqual(Urgency.applyOverride(auto, '', 'high', merged).level, 'high', 'a choice for the sender beats a rule');
 
 // nudges: merged work first, then quiet in-progress work with nothing in code
 const nudgeNow = new Date('2026-12-08T09:00:00Z');

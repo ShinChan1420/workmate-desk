@@ -3,7 +3,7 @@
 // categories and rules from your words, with questions about every overlap, applied only when you say so.
 import { useState } from 'react';
 import Categories from '../models/categories';
-import { state, shownAddress, BusyButton, classNames, hasKind, icons } from '../models/core';
+import { state, shownAddress, BusyButton, classNames, hasKind, icons, URGENCY_TONE, capitalize } from '../models/core';
 import { useDraft } from '../models/hooks';
 import { heads } from '../controllers/data';
 import { categorySetup, saveCategories, suggestCategories, answerQuestion, applyProposal, discardProposal } from '../controllers/categories';
@@ -36,7 +36,9 @@ export function MailCategories() {
     </div>)}
     <div className="row"><button className="btn tiny ghost" disabled={draft.categories.length >= Categories.MAX_CATEGORIES} onClick={() => setDraft({ ...draft, categories: [...draft.categories, { id: `c-${Date.now().toString(36)}`, name: 'New category', description: '' }] })}>Add category</button></div>
 
-    <FoldListHead title="Rules" ids={draft.rules.map((rule) => rule.id)} folds={folds} />
+    <UrgencyRules draft={draft} setDraft={setDraft} />
+
+    <FoldListHead title="Category rules" ids={draft.rules.map((rule) => rule.id)} folds={folds} />
     {draft.rules.map((rule, index) => <RuleCard key={rule.id} rule={rule} index={index} count={draft.rules.length} kind="rule" folds={folds}
       goesTo={<span className="chip gray">{icons.forward}{nameOf(rule.category)}{rule.alsoIn.length ? ` + ${rule.alsoIn.map(nameOf).join(', ')}` : ''}</span>}
       onEnable={(enabled) => changeRule(index, { enabled })} onMove={(step) => moveRule(index, step)}
@@ -60,11 +62,36 @@ export function MailCategories() {
 
     <div className="row end">
       {dirty && <button className="btn ghost" onClick={() => setDraft(saved)}>Undo changes</button>}
-      <button className="btn ghost" onClick={() => setDraft({ ...structuredClone(Categories.DEFAULTS), choices: saved.choices })}>Start from Focus, Main and Ad</button>
-      <BusyButton className="btn primary" busy="Saving…" disabled={!dirty} onClick={async () => { const { setup } = await saveCategories(draft); setDraft(setup); }}>Save categories</BusyButton></div>
+      <button className="btn ghost" onClick={() => setDraft({ ...structuredClone(Categories.DEFAULTS), choices: saved.choices, urgencyRules: draft.urgencyRules })}>Start from Focus, Main and Ad</button>
+      <BusyButton className="btn primary" busy="Saving…" disabled={!dirty} onClick={async () => { const { setup } = await saveCategories(draft); setDraft(setup); }}>Save categories and rules</BusyButton></div>
 
     <SuggestWithAi />
   </Card>;
+}
+
+// How urgent an email is, by your rules: in place of the automatic score, top to bottom
+function UrgencyRules({ draft, setDraft }) {
+  const rules = draft.urgencyRules || [];
+  const change = (index, patch) => setDraft({ ...draft, urgencyRules: rules.map((rule, position) => (position === index ? { ...rule, ...patch } : rule)) });
+  const folds = useFolds();
+  const move = (index, step) => { const next = [...rules]; [next[index], next[index + step]] = [next[index + step], next[index]]; setDraft({ ...draft, urgencyRules: next }); };
+  const add = () => { const id = `urg-${Date.now().toString(36)}`; folds.open(id); setDraft({ ...draft, urgencyRules: [...rules, { id, name: '', enabled: true, level: 'normal', when: [{ field: 'from', op: 'is', value: '' }] }] }); };
+  return <>
+    <FoldListHead title="Urgency rules" ids={rules.map((rule) => rule.id)} folds={folds} />
+    <p className="hint" style={{ marginTop: 0 }}>Say which mail is urgent, high, medium or normal. The first rule that matches replaces the automatic score; what you set on one email or one sender still wins.</p>
+    {rules.map((rule, index) => <RuleCard key={rule.id} rule={rule} index={index} count={rules.length} kind="urgency rule" folds={folds}
+      goesTo={<span className={classNames('chip', URGENCY_TONE[rule.level] || 'gray')}>{capitalize(rule.level)}</span>}
+      onEnable={(enabled) => change(index, { enabled })} onMove={(step) => move(index, step)}
+      onRemove={() => setDraft({ ...draft, urgencyRules: rules.filter((_rule, position) => position !== index) })}>
+      <label className="fcard-field"><span className="rule-label">Name</span>
+        <input className="field" value={rule.name} placeholder="e.g. Merge notices are normal" onChange={(changeEvent) => change(index, { name: changeEvent.target.value })} /></label>
+      <Conditions when={rule.when} without="urgency" onChange={(when) => change(index, { when })} />
+      <div className="rule-line"><span className="rule-label">Mark it</span>
+        <select aria-label="Urgency" className="field" value={rule.level} onChange={(changeEvent) => change(index, { level: changeEvent.target.value })}>
+          {Categories.URGENCY.map((level) => <option key={level} value={level}>{capitalize(level)}</option>)}</select></div>
+    </RuleCard>)}
+    <div className="row"><button className="btn tiny ghost" disabled={rules.length >= Categories.MAX_RULES} onClick={add}>Add urgency rule</button></div>
+  </>;
 }
 
 // Which mail the AI reads and summarises on its own: your rules first, then No AI categories, then your default
@@ -119,16 +146,16 @@ function RuleCard({ rule, index, count, kind, folds, goesTo, onEnable, onMove, o
 }
 
 // the "When all of these hold" part of a rule
-function Conditions({ when, onChange }) {
+function Conditions({ when, without, onChange }) {
   return <div className="rule-when-block"><span className="rule-label">When all of these hold</span>
-    {when.map((condition, conditionIndex) => <Condition key={conditionIndex} condition={condition}
+    {when.map((condition, conditionIndex) => <Condition key={conditionIndex} condition={condition} without={without}
       onChange={(patch) => onChange(when.map((existing, position) => (position === conditionIndex ? { ...existing, ...patch } : existing)))}
       onRemove={when.length > 1 ? () => onChange(when.filter((_condition, position) => position !== conditionIndex)) : null} />)}
     <div><button className="btn tiny ghost" onClick={() => onChange([...when, { field: 'subject', op: 'contains', value: '' }])}>And…</button></div>
   </div>;
 }
 
-function Condition({ condition, onChange, onRemove }) {
+function Condition({ condition, without, onChange, onRemove }) {
   const valueField = {
     label: <select aria-label="Value" className="field" value={condition.value} onChange={(changeEvent) => onChange({ value: changeEvent.target.value })}><option value="">Choose…</option>{Object.entries(Categories.LABELS).map(([label, name]) => <option key={label} value={label}>{name}</option>)}</select>,
     urgency: <select aria-label="Value" className="field" value={condition.value} onChange={(changeEvent) => onChange({ value: changeEvent.target.value })}><option value="">Choose…</option>{Categories.URGENCY.map((level) => <option key={level} value={level}>{level}</option>)}</select>,
@@ -138,7 +165,7 @@ function Condition({ condition, onChange, onRemove }) {
   const choosable = (field) => ['label', 'urgency', 'linked', 'account'].includes(field);
   return <div className="row cond">
     <select aria-label="Field" className="field" value={condition.field} onChange={(changeEvent) => onChange({ field: changeEvent.target.value, value: changeEvent.target.value === 'linked' ? 'yes' : '', op: choosable(changeEvent.target.value) ? 'is' : condition.op })}>
-      {Object.entries(Categories.FIELDS).filter(([field]) => fieldAvailable(field) || field === condition.field).map(([field, name]) => <option key={field} value={field}>{name}</option>)}</select>
+      {Object.entries(Categories.FIELDS).filter(([field]) => field !== without && (fieldAvailable(field) || field === condition.field)).map(([field, name]) => <option key={field} value={field}>{name}</option>)}</select>
     <select aria-label="Condition" className="field" value={condition.op} onChange={(changeEvent) => onChange({ op: changeEvent.target.value })}>
       {Object.entries(Categories.OPS).filter(([op]) => !choosable(condition.field) || op !== 'contains').map(([op, name]) => <option key={op} value={op}>{name}</option>)}</select>
     {valueField}

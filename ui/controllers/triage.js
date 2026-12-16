@@ -1,6 +1,7 @@
 // Triage: urgency scores, email-to-task links and AI reads of email.
 // Split out of data.js by feature; functions still change `state` and then call render() (see core.js).
 import Urgency from '../models/urgency';
+import Categories from '../models/categories';
 import { state, api, render, toast, errorText, pool, DAY, allTasks, taskById, update, setKey, dropKey, tasksOn, store, isJira } from '../models/core';
 import { eventStart } from './calendar';
 import { aiKey, heads, isNoise, loadBody } from './mail';
@@ -36,7 +37,8 @@ export function rescore() {
   for (const email of state.emails) {
     const related = relatedTasks(email);
     const auto = Urgency.scoreEmail(email, { linkedTasks: related, meetingSoonWith: soon, ai: aiReadOf(email), now });
-    email.urgency = Urgency.applyOverride(auto, state.urgencyOverrides.threads[email.key], state.urgencyOverrides.senders[email.fromAddress]);
+    const rule = Categories.urgencyRule(email, categorySetup(), { linked: (state.links[email.key] || []).length > 0 });
+    email.urgency = Urgency.applyOverride(auto, state.urgencyOverrides.threads[email.key], state.urgencyOverrides.senders[email.fromAddress], rule);
     for (const gid of new Set([...(state.links[email.key] || []), ...related.map((task) => task.gid)])) byTask.set(gid, [...(byTask.get(gid) || []), email]);
   }
   mailsByTask = byTask;
