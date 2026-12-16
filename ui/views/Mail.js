@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Urgency from '../models/urgency';
 import { state, api, render, store, shownAddress, toast, errorText, BusyButton, SignInButton, classNames, icons, Avatar, formatShortDate, providerName, accountOf, allTasks, taskById, tasksOn, openLink, URGENCY_TONE, capitalize, formatFileSize } from '../models/core';
 import { visibleEmails, pickedCategory, inboxRows, HIDDEN_SCAMS, heads, inScope, isNoise, mutes, groupOf, groupUnread, mutedSources, selectedEmail, openMail, loadMore, loadBody, threadDocument, saveAttachment, aiKey, linkedTasks, analyze, cancelAnalysis, aiStale, setLinks, createTaskFromMail, caseFromMail, rankedTasks, setMuted, markSelectedRead, matchesQuery } from '../controllers/data';
-import { FocusItem, Resizer, TaskRow, LevelChip, UrgencyPicker, AccountProblems } from './shared';
+import { FocusItem, Resizer, TaskRow, LevelChip, UrgencyPicker, AccountProblems, Fold, inSummary } from './shared';
 import { problemsOf } from '../controllers/accountProblems';
 import { CodeForMail } from './Code';
 import Categories from '../models/categories';
@@ -147,7 +147,6 @@ export function MailItem({ email }) {
   </button>;
 }
 
-// Foldable section; folded, it keeps a one-line summary. What you fold is remembered.
 // Which category this email is in and why; moving it asks whether that's for this conversation only or for its sender
 function CategoryPicker({ email }) {
   const placement = placementOf(email), setup = categorySetup();
@@ -171,12 +170,6 @@ function CategoryPicker({ email }) {
   </Fold>;
 }
 
-function Fold({ name, className, head, hint, children, openByDefault }) {
-  return <details className={classNames('ctx glass-inner fold', className)} open={!!(store.get('fold:' + name) ?? openByDefault)} onToggle={(toggleEvent) => store.set('fold:' + name, toggleEvent.currentTarget.open)}>
-    <summary className="ctx-head">{icons.chev}{head}{hint && <span className="fold-hint">{hint}</span>}</summary>{children && <div className="fold-body">{children}</div>}</details>;
-}
-// a button inside a fold header acts without folding it
-const inSummary = (action) => (clickEvent) => { clickEvent.preventDefault(); clickEvent.stopPropagation(); action(); };
 
 
 // which AI card an email shows: keyword matches (no assistant), reading, failed, its read, or a button to read it

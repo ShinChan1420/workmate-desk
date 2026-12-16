@@ -622,7 +622,7 @@ body.still .w-more svg { animation: none; }
 .composer.drop textarea { box-shadow: 0 0 0 2px var(--blue); background: color-mix(in srgb, var(--blue) 10%, var(--fill)); }
 .attach-btn { cursor: pointer; }
 
-/* foldable sections in the email view */
+/* foldable sections: the email view and the context panel */
 .fold > summary { list-style: none; cursor: pointer; margin-bottom: 0; }
 .fold > summary::-webkit-details-marker { display: none; }
 .fold .chev { width: 14px; height: 14px; color: var(--text3); transition: transform .15s; flex: none; }
@@ -630,7 +630,7 @@ body.still .w-more svg { animation: none; }
 .ctx.ai .ctx-head svg.chev { color: var(--text3); }
 .ctx.ai .ctx-head svg.chev + svg { color: var(--purple-text); }
 .fold-hint { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text2); font-size: 12px; }
-.fold[open] .fold-hint { display: none; }
+.fold[open] > summary .fold-hint { display: none; }
 .fold[open] > summary { margin-bottom: 6px; }
 .fold > summary > .btn:last-child { margin-left: auto; }
 .fold:not([open]) > summary:hover .chev { color: var(--text); }
@@ -884,7 +884,13 @@ body.still .w-more svg { animation: none; }
 .ctx-notes { margin: 6px 0 4px; padding: 8px 12px 8px 26px; border-radius: 10px; background: var(--fill); font-size: 12px; color: var(--text2); }
 .ctx-notes.stale { background: color-mix(in srgb, var(--orange) 12%, transparent); }
 .ctx-notes li.warn { color: var(--orange-text); font-weight: 500; }
-.ctx-section { margin-top: 10px; }
+.ctx-panel .ctx-head .ctx-actions { margin-left: auto; }
+.ctx-panel:not([open]) .ctx-actions { display: none; }
+.ctx.ctx-section { margin-top: 0; padding: 7px 0; border: 0; border-top: 1px solid var(--edge); border-radius: 0; background: none; box-shadow: none; backdrop-filter: none; }
+.ctx-section > summary { display: flex; flex-wrap: nowrap; }
+.ctx-section .ctx-label { margin-bottom: 0; white-space: nowrap; }
+.ctx-body { min-width: 0; } .ctx-body .link-btn { display: block; font-size: 12px; }
+.ctx-text.clamp { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ctx-label { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--text3); margin-bottom: 4px; }
 .ctx-item { display: grid; grid-template-columns: 16px 1fr auto; gap: 8px; align-items: start; padding: 5px 0; border-top: 1px solid var(--edge); font-size: 13px; }
 .ctx-item:first-of-type { border-top: 0; }

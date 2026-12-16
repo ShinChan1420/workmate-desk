@@ -173,6 +173,14 @@ export function useFolds() {
   };
 }
 
+// Foldable section; folded, it keeps a one-line summary. What you fold is remembered.
+export function Fold({ name, className, head, hint, children, openByDefault }) {
+  return <details className={classNames('ctx glass-inner fold', className)} open={!!(store.get('fold:' + name) ?? openByDefault)} onToggle={(toggleEvent) => store.set('fold:' + name, toggleEvent.currentTarget.open)}>
+    <summary className="ctx-head">{icons.chev}{head}{hint && <span className="fold-hint">{hint}</span>}</summary>{children && <div className="fold-body">{children}</div>}</details>;
+}
+// a button inside a fold header acts without folding it
+export const inSummary = (action) => (clickEvent) => { clickEvent.preventDefault(); clickEvent.stopPropagation(); action(); };
+
 // a list's heading, with one button that unfolds or folds every card in it
 export function FoldListHead({ title, ids, folds }) {
   const anyOpen = ids.some((id) => folds.isOpen(id));
